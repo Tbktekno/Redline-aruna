@@ -5,7 +5,7 @@ const {sin,cos,hypot,abs,atan2,exp,min,max,sign,tanh}=Math
 const clamp=(x,l,h)=>max(l,min(h,x))
 const mass=1888,inertia=3220,a=1.53,b=1.18
 export function reset(p,path,yaw,d=0,x=0){
- Object.assign(p,{centerHold:0,slideDir:0,left:0,right:0,turn:0,y:0,air:false,up:0,pitch:0,landed:0,ramp:null,X:path(d)+x,x,d,v:0,vx:0,vd:0,angle:-yaw(d),rate:0,delta:0,lat:0,slip:0,slideRate:0,arc:0,drift:false,tire:0,accel:0,shake:0,flash:0,hit:0,cross:0,cool:0})
+ Object.assign(p,{trail:[],reverse:false,brakeHeld:false,pressure:new Float32Array(4),wheelSpeed:new Float32Array(4),brakeSlip:new Float32Array(4),absTime:0,centerHold:0,slideDir:0,left:0,right:0,turn:0,y:0,air:false,up:0,pitch:0,landed:0,ramp:null,X:path(d)+x,x,d,v:0,vx:0,vd:0,angle:-yaw(d),rate:0,delta:0,lat:0,slip:0,slideRate:0,arc:0,drift:false,tire:0,accel:0,shake:0,flash:0,hit:0,cross:0,cool:0})
 }
 // Three overlapping discs approximate a rounded body. Impulse includes yaw torque.
 function contact(p,nx,nd,depth,arm,other){
@@ -29,26 +29,68 @@ function contact(p,nx,nd,depth,arm,other){
  p.damage=min(100,p.damage+min(38,(closing-2)*1.65))
  }
 }
+// Wheel peripheral speed in m/s. Four independent hydraulic channels.
+function braking(p,h,brake){
+ const v=p.v
+ p.absTime=max(0,p.absTime-h)
+ if(!brake||p.reverse||p.air||v<2){
+  p.pressure.fill(0);p.wheelSpeed.fill(v);p.brakeSlip.fill(0)
+  p.absTime=0
+  return brake&&!p.reverse&&!p.air?min(17,v/h):0
+ }
+ const grip=18.8+.00065*v*v
+ const lateral=clamp(p.turn*v/30,-.93,.93)
+ const capacity=grip*Math.sqrt(1-.63*lateral*lateral)*(1-.24*abs(p.slip)/1.23)
+ let total=0
+ for(let i=0;i<4;i++){
+  const load=(i<2?1.13:.87)*(1+(i%2?-1:1)*lateral*.22)
+  const peak=capacity*load
+  let w=p.pressure[i]?min(v,p.wheelSpeed[i]):v
+  // Substep tire slip near standstill to avoid oscillations at low speeds.
+  const count=Math.ceil(h*2800/v),dt=h/count
+  for(let j=0;j<count;j++){
+   const slip=clamp(1-w/v,0,1)
+   if(slip>.145)p.absTime=.12
+   const rate=slip>.145?-21:slip<.105?13:0
+   p.pressure[i]=clamp(p.pressure[i]+rate*dt,0,1)
+   const torque=30*p.pressure[i]*(i<2?1.12:.88)
+   const force=peak*min(1,slip/.105)*(1-.35*max(0,slip-.15))
+   w=clamp(w+(force-torque)*dt*9,0,v)
+   total+=force/(4*count)
+  }
+  p.wheelSpeed[i]=w
+  p.brakeSlip[i]=1-w/v
+ }
+ return total
+}
+function clearBody(world,x,d,s,c){
+ return !world.collide(x,d)&&!world.collide(x+1.04*s,d+1.04*c)&&!world.collide(x-1.04*s,d-1.04*c)
+}
 export function step(p,h,input,brake,hand,boost,yaw,path,rivals=[],gas=false,world=null){
  p.t+=h;p.shake*=exp(-7*h);p.flash=max(0,p.flash-h);p.cool-=h
- const old=p.d,road=-yaw(p.d),cross=5*sin(.53*p.t)+3*sin(1.3*p.t+.6)+2*sin(.014*p.d)
+ const oldAngle=p.angle,old=p.d,road=-yaw(p.d),cross=5*sin(.53*p.t)+3*sin(1.3*p.t+.6)+2*sin(.014*p.d)
  const drift=!!(hand&&(input||p.delta||p.slideDir)&&!p.reverse&&p.v>(p.drift?7:10)&&!p.air&&!p.ramp)
  const drag=.000235*p.v*p.v
  const k=world?0:curve(p.d),ahead=world?0:curve(p.d+p.v*.55),bend=.65*k+.35*ahead
  const limit=Math.sqrt((drift?27:20)/max(.0001,abs(bend)))
  const excess=max(0,p.v-limit)
- const accel=brake?-16:!gas?-1.45:min(8.9,365/max(1,p.v))*(1-p.damage*.003)+boost*4.3
+ if(world&&brake&&!p.brakeHeld&&p.v<.01&&!gas)p.reverse=true
+ if(p.reverse&&p.v<.3&&(!brake||gas))p.reverse=false
+ p.brakeHeld=!!brake
+ const decel=braking(p,h,brake)
+ const accel=brake?-decel:!gas?-1.45:min(8.9,365/max(1,p.v))*(1-p.damage*.003)+boost*4.3
  const scrape=world?0:clamp((abs(p.x)-6.1)*2,0,1)*p.v*.28
- if(world){
- if(brake&&p.v<.3&&!gas)p.reverse=true
- if((!brake||gas)&&p.v<.3)p.reverse=false
- }
- const speed=p.reverse?(brake&&!gas?min(9,p.v+4*h):max(0,p.v-h*(gas?12:4))):clamp(p.v+h*(p.air?-.28:accel-drag-min(13,excess*.85)-(drift?min(17,2+max(0,p.v-15)*.95):0)-scrape),0,94)
- // The rack moves only under manual input. A brief detent makes zero easy to catch.
+ const speed=p.reverse?(brake&&!gas?min(9,p.v+4*h):max(0,p.v-h*(gas?12:4))):clamp(p.v+h*(p.air?-.28:accel-drag-(brake?0:min(13,excess*.85))-(drift&&!brake?min(17,2+max(0,p.v-15)*.95):0)-scrape),0,94)
+ // Manual rack hold and center detent apply only during handbrake slides.
  const L=2.802, effective=L+.00155*speed*speed
  const course=p.angle-p.slip
  const steerLimit=min(.55,(.51/(1+(speed/14)**1.74)+.023)*(drift?1.48:1))
- if(!input)p.centerHold=0
+ if(!drift){
+  p.centerHold=0
+  const response=!input?16:input*p.delta<0?13:8
+  p.delta+=(input*steerLimit-p.delta)*(1-exp(-response*h))
+  if(!input&&abs(p.delta)<.0005)p.delta=0
+ }else if(!input)p.centerHold=0
  else if(p.centerHold>0)p.centerHold-=h
  else if(input*p.delta<0){
   const travel=max(.48,abs(p.delta)*7,steerLimit*6)*h
@@ -71,17 +113,19 @@ export function step(p,h,input,brake,hand,boost,yaw,path,rivals=[],gas=false,wor
  else if(!p.slideDir&&abs(p.slip)>.15)p.slideDir=sign(p.slip)
  const counter=clamp(-p.slideDir*p.delta/steerLimit,0,1)
  const momentum=p.slideDir*min(maxYaw,abs(p.slip)*1.8)*(1-.62*counter)
- const yawTarget=p.slideDir?p.slideDir*max(abs(momentum),min(maxYaw,p.slideDir*yawDemand)):clamp(yawDemand,-maxYaw,maxYaw)
+ // Damp residual rotation without letting opposite lock initiate a second turn.
+ const stabilized=!drift&&!input
+ const yawTarget=stabilized?0:p.slideDir?p.slideDir*max(abs(momentum),min(maxYaw,p.slideDir*yawDemand)):clamp(yawDemand,-maxYaw,maxYaw)
  const lastSlip=p.slip
  if(!p.air){
-  p.turn+=(yawTarget-p.turn)*(1-exp(-h*(drift?10:12)))
+  p.turn+=(yawTarget-p.turn)*(1-exp(-h*(stabilized?17:drift?10:12)))
   // Critically damped rear slip. Unwind before transitioning to the other side.
   const lock=70*Math.PI/180
   const effort=p.slideDir
     ?p.slideDir*max(min(1,p.slideDir*yawDemand/1.32),min(abs(p.slip)/lock,.88-.54*counter))
     :clamp(yawDemand/1.32,-1,1)
   const target=drift?lock*effort*clamp((speed-7)/8,0,1):0
-  const omega=drift?10:8
+  const omega=drift?10:11
   const error=p.slip-target, impulse=p.slideRate+omega*error
   const decay=exp(-omega*h)
   p.slip=clamp(target+(error+h*impulse)*decay,-lock,lock)
@@ -102,11 +146,28 @@ export function step(p,h,input,brake,hand,boost,yaw,path,rivals=[],gas=false,wor
  p.accel=accel;p.cross=cross
  const s=sin(p.angle),c=cos(p.angle)
  if(world){
- const blocked=(x,d)=>[-1.04,0,1.04].some(t=>world.collide(x+t*s,d+t*c))
- if(blocked(p.X,p.d)){
+ if(!clearBody(world,p.X,p.d,s,c)){
   if(speed>3&&p.cool<=0){p.hit=speed;p.flash=.55;p.shake=min(1,speed/22);p.cool=.45;p.damage=min(100,p.damage+speed*.34)}
-  p.X=p.x;p.d=old;p.angle-=h*p.turn+p.slip-lastSlip;p.turn=0;p.v=0;p.vx=p.vd=0;p.slip=lastSlip;p.slideRate=0
- }else p.v=speed
+  // Retrace only positions actually driven through, with the entire body clear.
+  let x=p.x,d=old,angle=oldAngle
+  const clearance=clamp(speed*.018,.24,1.25)
+  while(p.trail.length&&(speed>3||p.drift)){
+   const pose=p.trail.pop()
+   if(!clearBody(world,pose.x,pose.d,sin(pose.angle),cos(pose.angle)))continue
+   x=pose.x;d=pose.d;angle=pose.angle
+   if(hypot(x-p.x,d-old)>=clearance)break
+  }
+  p.X=x;p.d=d;p.angle=angle
+  p.turn=p.rate=p.v=p.vx=p.vd=p.slip=p.slideRate=p.slideDir=p.arc=0
+  p.drift=false;p.absTime=0;p.pressure.fill(0);p.brakeSlip.fill(0)
+ }else{
+  const last=p.trail.at(-1)
+  if(!last||hypot(p.x-last.x,old-last.d)>.26){
+   if(p.trail.length>=10)p.trail.shift()
+   p.trail.push({x:p.x,d:old,angle:oldAngle})
+  }
+  p.v=speed
+ }
  p.x=p.X;p.lat=0;p.rate=p.turn
  return
  }

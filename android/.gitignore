@@ -1,0 +1,9 @@
+/out/
+/target/
+/node_modules/
+*.jks
+*.apk
+*.idsig
+/web/wasm.js
+/web/bundle
+/web/Redline.html

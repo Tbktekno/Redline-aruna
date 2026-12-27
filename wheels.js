@@ -53,7 +53,7 @@ export function upgrades(scene,cars,hero,plume){
  if(!j){
  pivot.position.y=base.y-base.x*player.rotation.z+base.z*(player.rotation.x-p.pitch)
  speed=(speed-base.x*p.turn)/Math.cos(steer)
- if(i>=2&&p.drift)speed*=1+Math.abs(p.slip)*.7}
+ if(p.brakeSlip[i])speed*=1-p.brakeSlip[i];else if(i>=2&&p.drift)speed*=1+Math.abs(p.slip)*.7}
  wheel.rotation.x-=speed*dt/(j?.358:base.y)
  }))
  for(let {glow,k,i} of jets){

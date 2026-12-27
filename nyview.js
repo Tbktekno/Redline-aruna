@@ -1,12 +1,16 @@
+import {pavement} from "./pavement.js"
+import {farm} from './farm.js'
+import {clearRoad} from './green.js'
 import {landmarks} from './landmarks.js'
 import * as T from 'three'
-export function world(scene,road,data){
+export function world(scene,road,data,software=false){
  let seed=4829
  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
  const blocks=[],cube=new T.BoxGeometry(),pole=new T.CylinderGeometry(.6,1,1,7),obj=new T.Object3D()
  function paint(w,h,draw){
  const a=document.createElement('canvas');a.width=w;a.height=h;draw(a.getContext('2d'))
  const t=new T.CanvasTexture(a);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t}
+ const {clay,corn}=farm(paint)
  const facade=paint(2048,1024,c=>{
  for(let k=0;k<4;k++){
  c.save();c.translate(k*512,0)
@@ -25,21 +29,21 @@ export function world(scene,road,data){
  if(rand()<.53){c.fillStyle='#0a122357';c.fillRect(X+m,Y+5,64-2*m,rand()*25)}
  }c.restore()}
  })
- const towers=new T.MeshStandardMaterial({map:facade,roughness:.35,metalness:.28,emissiveMap:facade,emissive:0x888888})
+ const towers=software?new T.MeshLambertMaterial({map:facade,emissiveMap:facade,emissive:0x888888}):new T.MeshStandardMaterial({map:facade,roughness:.35,metalness:.28,emissiveMap:facade,emissive:0x888888})
  const signs=paint(1024,1024,c=>{
  ;['HOTEL  NYC','DELI  24H','BROADWAY','MOTORA','NEW YORK','LUMEN','MANHATTAN','CINEMA'].forEach((name,i)=>{
  c.fillStyle=['#056065','#9c341c','#202134','#d93721','#295441','#281642','#1a3a5a','#b64452'][i];c.fillRect(0,i*128,1024,128)
  c.textAlign='center';c.font='bold 85px sans-serif';c.fillStyle='#fff1c8';c.shadowBlur=14;c.shadowColor='#ff9a56';c.fillText(name,512,i*128+94);c.shadowBlur=0
  })})
- const signage=new T.MeshBasicMaterial({map:signs}),solid=new T.MeshStandardMaterial({roughness:.72}),lights=new T.MeshBasicMaterial(),glazing=new T.MeshStandardMaterial({roughness:.19,metalness:.7})
+ const signage=new T.MeshBasicMaterial({map:signs}),solid=new T.MeshLambertMaterial(),lights=new T.MeshBasicMaterial(),glazing=new T.MeshStandardMaterial({roughness:.19,metalness:.7})
  const {sin,cos,hypot,abs,min,max,floor}=Math
- const asphalt=new T.MeshStandardMaterial({map:road,color:0x999eaa,roughness:.61,bumpMap:road,bumpScale:.016,side:T.DoubleSide})
+ const {asphalt,groundMaterial}=pavement()
  const sea=new T.MeshStandardMaterial({color:0x236586,metalness:.43,roughness:.23,bumpMap:road,bumpScale:.09,side:T.DoubleSide})
- const stone=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
+ const stone=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  const ink=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
  towers.side=signage.side=T.DoubleSide;towers.vertexColors=true
- landmarks(scene);const ground=new T.Mesh(new T.PlaneGeometry(10400,10400),new T.MeshStandardMaterial({color:0xa5a09b}))
- ground.renderOrder=4;ground.rotation.x=-Math.PI/2;ground.position.y=-.105;ground.receiveShadow=true;scene.add(ground)
+ landmarks(scene);const ground=new T.Mesh(new T.PlaneGeometry(10400,10400,80,100),groundMaterial)
+ ground.renderOrder=4;ground.rotation.x=-Math.PI/2;ground.position.y=-.105;ground.scale.y=1.5;ground.receiveShadow=true;scene.add(ground)
  const tile=new Map(),loaded=new Map()
  const far=new Map()
  function addTile(r,tx,tz){
@@ -77,12 +81,48 @@ export function world(scene,road,data){
  }
  function quad(m,a,b,c,d,t){tri(m,a,b,c,t);tri(m,a,c,d,t)}
  function box(x,d,y,w,l,h,c,angle=0){obj.position.set(x,y,-d);obj.rotation.set(0,-angle,0);obj.scale.set(w,h,l);obj.updateMatrix();boxes.push([obj.matrix.clone(),new T.Color(c)])}
- function tree(x,d){if(abs((x+730)*.724+(d+3325)*.69)<24&&d< -3300&&d> -4100)return
- let h=4.5+rand()*4
- box(x,d,h*.34,.28,.28,h*.68,0x534737)
- for(let i=-1;i<=1;i++){obj.position.set(x+i*1.18,h-.86*abs(i),-d+rand());obj.scale.set(1.65,2.3,1.9);obj.rotation.set(0,rand()*4,0);obj.updateMatrix();trees.push([obj.matrix.clone(),new T.Color([0x54783c,0x355835,0x68843c][i+1])])}}
+ function tree(x,d){
+ if(!clearRoad(data,x,d,5)||data.collide(x,d))return
+ const h=7+rand()*4.5,angle=rand()*6.28
+ box(x,d,h*.25,.41,.41,h*.53,0x544133,angle)
+ const tone=[0x477334,0x557935,0x719640,0x3b6b39,0x678634][floor(rand()*5)]
+ for(let i=0;i<5;i++){
+ const a=angle+i*1.571,r=i===4?0:1.56+rand()*.55
+ if(i<4){
+ obj.position.set(x+cos(a)*.83,h*.48,-d+sin(a)*.83)
+ obj.rotation.set(0,-a,-.59,'YXZ');obj.scale.set(.21,3.38,.21);obj.updateMatrix()
+ boxes.push([obj.matrix.clone(),new T.Color(0x544232)])
+ }
+ obj.position.set(x+r*cos(a),h*(i===4?.86:.62+rand()*.12),-d+r*sin(a))
+ obj.rotation.set(rand()*.35,a,rand()*.4);obj.scale.set(2.3+rand()*.45,2+rand(),2.1);obj.updateMatrix()
+ trees.push([obj.matrix.clone(),new T.Color(tone).multiplyScalar(i===4?1.32:.76+rand()*.38)])
+ }}
  for(let r of list){
- if(++work%9===0)yield;let [kind,val]=r
+ if(++work%4===0)yield;let [kind,val]=r
+ if(kind>=6){
+ const x=r[2],d=r[3]
+ if(kind===6){if(abs(x-2350)>24||d>5700)tree(x,d);continue}
+ if(kind===7){
+ tree(x,d)
+ const u=x-val*4.2
+ box(u,d,.006,3,14,.025,0xc7b598)
+ if(d%28===12){
+ for(const y of [.48,.71,.9])box(u+val*.96,d,y,y===.48?.54:.1,2.55,.12,0x935632)
+ for(const t of [-.95,.95])box(u+val*.96,d+t,.4,.12,.12,.86,0x252a25)
+ box(u-val*1.22,d,1.84,.105,.105,3.8,0x203028)
+ box(u-val*1.22,d,3.88,.45,.45,.55,0xffebbd)
+ box(u-val*1.22,d,4.2,.6,.6,.1,0x232329)
+ }
+ continue}
+ if(!clearRoad(data,x,d,14))continue
+ box(x,d,2.4,10,14,4.9,val%2?0x9a3428:0xe3d4ab)
+ for(let a of [-1,1]){
+ obj.position.set(x+a*2.56,5.95,-d);obj.rotation.set(0,0,-a*.45)
+ obj.scale.set(6.1,.35,15);obj.updateMatrix();boxes.push([obj.matrix.clone(),new T.Color(0x3c4449)])
+ box(x,d+a*7.04,1.88,3.8,.15,3.8,0x4d382e)
+ for(let b of [-1,1])box(x+b*3.55,d+a*7.05,2.55,1.55,.18,1.44,0x91b0bd)
+ }
+ continue}
  if(kind===1){
  for(let j=4;j<r.length;j+=2){
  const x=r[j-2],d=r[j-1],dx=r[j]-x,dd=r[j+1]-d,l=hypot(dx,dd)
@@ -90,7 +130,37 @@ export function world(scene,road,data){
  const sx=dx/l,sz=dd/l,w=val
  function at(offset,t,z){return [x+sx*t+sz*offset,d+sz*t-sx*offset,z]}
  function ribbon(m,a,b,u,v,z,col){quad(m,at(a,u,z),at(b,u,z),at(b,v,z),at(a,v,z),col)}
- ribbon(asphalt,-w,w,-.36,min(1.2,w/5)+l,0,0xffffff)
+ const village=r.country&&w<6
+ if(village){
+ const v=(q,t)=>[...at(q,t,.004),(q+w)/(2*w),t/10]
+ quad(clay,v(-w,-.5),v(w,-.5),v(w,l+.5),v(-w,l+.5))
+ for(const side of [-1,1])for(const row of [10,11.6,13.5,16,20,25,32,40,51,65]){
+ const offset=row*side
+ for(let t=0;t<l;t+=5){
+  let end=min(t+5,l),h=2.1+rand()*.49
+  const [X,D]=at(offset,(t+end)/2,0)
+  if(!clearRoad(data,X,D,1.5))continue
+  const leaf=(u,y)=>[...at(offset,u,y),u/5,y>0?1:0]
+  quad(corn,leaf(t,-.12),leaf(end,-.12),leaf(end,h),leaf(t,h))
+  if(row<20){
+   const cross=(q,y)=>[...at(offset+q,t,y),q/5,y>0?1:0]
+   quad(corn,cross(0,-.12),cross(side*2,-.12),cross(side*2,h),cross(0,h))
+  }
+ }}
+ }else ribbon(asphalt,-w,w,-.36,min(1.2,w/5)+l,0,0xffffff)
+ if(r.country){
+ for(const a of [-1,1]){
+ if(!village)ribbon(ink,a*(w-.26),a*(w-.13),0,l,.01,0xfff1d3)
+ if(!village)ribbon(ink,a*.05,a*.16,0,l,.012,0xf7bd4a)
+ if(d>5780&&hypot(x-2290,d-5770)>40){
+ const offset=a*(w+3)
+ const [X,D]=at(offset,l*.5,0)
+ if(clearRoad(data,X,D,1)){
+ for(let t=0;t<l;t+=l/4){const [tx,td]=at(offset,t,0);if(clearRoad(data,tx,td,.6))box(tx,td,.59,.16,.16,1.28,0x91653c)}
+ if(clearRoad(data,...at(offset,0,0).slice(0,2),.6)&&clearRoad(data,...at(offset,l,0).slice(0,2),.6))
+ for(const y of [.55,1.02])box(X,D,y,.13,l,.13,0xb78754,Math.atan2(dx,dd))
+ }}}
+ continue}
  if(l<9||w<4)continue
  for(let a of [-1,1]){
  ribbon(ink,w*a-.29*a,w*a-.18*a,1,l-1,.009,0xe6dfcc)
@@ -106,7 +176,7 @@ export function world(scene,road,data){
  let angle=Math.atan2(dx,dd)
  box(X-sz*a,D+sx*a,7,2.2,.19,.16,0x35424d,angle)
  box(X-sz*a*1.7,D+sx*a*1.7,6.9,.88,.36,.12,0xffe1aa,angle)
- if(!r.bridge&&l<500&&rand()<.52){let [tx,td]=at((-w-1.5)*a,t,0);tree(tx,td)}
+ 
  }
  }
  }
@@ -114,10 +184,10 @@ export function world(scene,road,data){
  let points=[]
  for(let j=2;j<r.length;j+=2)points.push(new T.Vector2(r[j],r[j+1]))
  if(points.length<3)continue
- let h=kind===2?val:kind===4?-.055:-.065
+ let h=kind===2?val:kind===4?-.055:r.field?-.036:-.065
  const top=points.map(v=>[v.x,v.y,h])
- for(let [a,b,c] of T.ShapeUtils.triangulateShape(points,[]))tri(kind===4?sea:stone,top[a],top[b],top[c],kind===3?0x5b823d:kind===4?0xffffff:0x74767b)
- if(kind===3){
+ for(let [a,b,c] of T.ShapeUtils.triangulateShape(points,[]))tri(kind===4?sea:stone,top[a],top[b],top[c],kind===3?(r.field||0x5b823d):kind===4?0xffffff:0x74767b)
+ if(kind===3&&!r.field){
  for(let j=0;j<points.length;j+=3)tree(points[j].x,points[j].y)
  }
  if(kind!==2)continue
@@ -143,8 +213,10 @@ export function world(scene,road,data){
  for(let [m,b] of bins){
  yield;let g=new T.BufferGeometry()
  for(let [name,arr,width] of [['position',b.v,3],['uv',b.u,2],['color',b.col,3]])g.setAttribute(name,new T.Float32BufferAttribute(arr,width))
- if(m!==ink&&m!==signage)g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere()
- let o=new T.Mesh(g,m);o.renderOrder=m===sea?3:m===asphalt?2:m===ink?1:0;o.receiveShadow=true;o.castShadow=m===towers||m===stone;group.add(o)}
+ if(m!==ink&&m!==signage){yield;g.computeVertexNormals()}
+ yield;g.computeBoundingBox()
+ g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere())
+ let o=new T.Mesh(g,m);if(m===towers||m===stone||m===signage)o.layers.enable(1);if(m===corn)o.userData.detail=220;if(m===ink)o.userData.detail=205;if(m===signage)o.userData.detail=160;o.renderOrder=m===sea?3:m===asphalt?2:m===ink?1:0;o.receiveShadow=true;o.castShadow=m===towers||m===stone;group.add(o)}
  for(let [geo,items] of [[cube,boxes],[crown,trees]]){
  let cells=new Map()
  for(let item of items){
@@ -153,16 +225,26 @@ export function world(scene,road,data){
  cells.get(id).push(item)
  }
  for(let batch of cells.values()){
- if(++work%5===0)yield
- let mesh=new T.InstancedMesh(geo,solid,batch.length)
+ if(++work%3===0)yield
+ let mesh=new T.InstancedMesh(geo,geo===crown?leaf:solid,batch.length)
  batch.forEach(([mat,col],i)=>{mesh.setMatrixAt(i,mat);mesh.setColorAt(i,col)})
- mesh.receiveShadow=mesh.castShadow=true;mesh.computeBoundingBox();mesh.computeBoundingSphere()
- mesh.userData.detail=geo===cube?155:270;group.add(mesh)
+ mesh.layers.enable(1);mesh.receiveShadow=mesh.castShadow=true;mesh.computeBoundingBox();mesh.computeBoundingSphere()
+ mesh.userData.detail=geo===cube?190:190;group.add(mesh)
  }}
  group.traverse(o=>{o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false})
  scene.add(group);return group
  }
- const crown=new T.IcosahedronGeometry(1,1)
+ const crown=new T.IcosahedronGeometry(1,2)
+ const foliage=crown.attributes.position,colors=[]
+ for(let i=0;i<foliage.count;i++){
+ const x=foliage.getX(i),y=foliage.getY(i),z=foliage.getZ(i)
+ const r=.98+.23*sin(18*x+11*z)*cos(15*y+10*z)
+ foliage.setXYZ(i,x*r,y*r,z*r)
+ const shade=.89+.29*y+.24*sin(23*x+7*z)
+ colors.push(shade,shade,shade*.89)
+ }
+ crown.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ const leaf=new T.MeshLambertMaterial({vertexColors:true})
  function complete(task){let result;do{result=task.next()}while(!result.done);return result.value}
  const distant=[]
  for(let [id,list] of far)distant.push(complete(build(list,id)))
@@ -183,8 +265,8 @@ export function world(scene,road,data){
  loaded.delete(id)}
  }
  const frustum=new T.Frustum(),matrix=new T.Matrix4(),shadowPoint=new T.Vector3()
- function prepare(camera,drive=true){
- let end=performance.now()+(drive?1.25:3)
+ function prepare(camera,drive=true,quality=1,shadows=true){
+ let end=performance.now()+(drive?.65:3)
  while((jobs.length||pending)&&performance.now()<end){
  if(!pending){let [id]=jobs.shift();pending={id,task:build(tile.get(id),id)}}
  let result=pending.task.next()
@@ -197,11 +279,22 @@ export function world(scene,road,data){
  for(let m of group.children){
  const box=m.boundingBox||m.geometry.boundingBox
  const dist=box.distanceToPoint(shadowPoint)
- const caster=m.castShadow&&dist<48
- m.visible=caster||(dist<(m.userData.detail||475)&&frustum.intersectsBox(box))
+ const caster=shadows&&m.castShadow&&dist<48
+ m.visible=caster||(dist<(m.userData.detail||475)*quality&&frustum.intersectsBox(box))
  }}
  for(let group of loaded.values())visit(group)
  for(let group of distant)visit(group)
  }
- return {stream,prepare,collide:data.collide}
+ function prepareReflections(position){
+  // Main camera prepare restores normal frustum culling immediately afterwards.
+  function visit(group){
+   for(const m of group.children){
+    const box=m.boundingBox||m.geometry.boundingBox
+    m.visible=box.distanceToPoint(position)<Math.min(145,m.userData.detail||475)
+   }
+  }
+  for(const group of loaded.values())visit(group)
+  for(const group of distant)visit(group)
+ }
+ return {asphalt,stream,prepare,prepareReflections,collide:data.collide}
 }

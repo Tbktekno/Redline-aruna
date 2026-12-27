@@ -1,3 +1,4 @@
+import {countryside} from './green.js'
 import * as T from 'three'
 export async function nydata(){
  const json=await new Response(new Blob([Uint8Array.from(atob('NYCDATA'),v=>v.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
@@ -11,6 +12,7 @@ export async function nydata(){
  lo=Math.min(lo,u);hi=Math.max(hi,u);W=Math.min(W,v);E=Math.max(E,v)}
  if(lo> -85&&lo<1056&&W<16&&E>-16)json.splice(i,1)
  }
+ countryside(json)
  const bins=new Map(),size=200,key=(i,j)=>i*100+j,idx=x=>Math.floor(x/size)
  function register(r,x,d,X,D,pad){
  for(let i=idx(x-pad);i<=idx(X+pad);i++)for(let j=idx(d-pad);j<=idx(D+pad);j++){
@@ -34,10 +36,29 @@ export async function nydata(){
  if(q<dist){dist=q;let a=Math.atan2(dx,dd);if(Math.cos(a-angle)<0)a+=Math.PI;result=[X,D,a,r[1],Math.sqrt(dist)]}
  }}
  return result}
+ // Cache a conservative candidate list for each visited 32 m cell.
+ const cells=new Map()
+ function candidates(x,d){
+ const i=Math.floor(x/32),j=Math.floor(d/32),id=i*512+j
+ let list=cells.get(id)
+ if(list)return list
+ list=[]
+ const X=i*32,D=j*32
+ for(let a=idx(X);a<=idx(X+32);a++)for(let b=idx(D);b<=idx(D+32);b++){
+ for(const r of bins.get(key(a,b))||[]){
+ if(r[0]!==2&&r[0]!==4)continue
+ const bounds=r.bounds
+ if(bounds[0]>X+33||bounds[2]<X-1||bounds[1]>D+33||bounds[3]<D-1)continue
+ if(!list.includes(r))list.push(r)
+ }}
+ if(cells.size>=512)cells.delete(cells.keys().next().value)
+ cells.set(id,list)
+ return list
+ }
  function collide(x,d){
- if(Math.abs(x)>4998||Math.abs(d)>4998)return true
+ if(Math.abs(x)>4998||d< -4998||d>7495||(d>4998&&(x<900||x>3700)))return true
  let wet=false
- for(let r of near(x,d))if(r[0]===2||r[0]===4){
+ for(let r of candidates(x,d)){
  let [a,b,c,e]=r.bounds
  if(x<a-1||x>c+1||d<b-1||d>e+1)continue
  let inside=false

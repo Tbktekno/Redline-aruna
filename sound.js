@@ -1,4 +1,5 @@
 const clips={idle:'SFX_IDLE',power:'SFX_POWER',wind:'SFX_WIND',skid:'SFX_SKID',city:'SFX_CITY',track:'SFX_TRACK',crash:'SFX_CRASH',nitro:'SFX_NITRO'}
+export const engine={gear:1,rpm:800,power:0}
 const limits=[0,21,35,50,67,84,102,123]
 let ctx,master,bus,gear=1,shiftEnd=0,boosting=false,landing=false,lastBoost=-1,lastHit=-1
 const buffers={},loops={}
@@ -60,8 +61,7 @@ function shot(name,level,pitch,thud=false){
  if(thud)src.stop(ctx.currentTime+.35)
 }
 export function update(p,gas,brake,boost,free){
- if(!ctx)return
- const now=ctx.currentTime,v=Math.abs(p.v),speed=Math.min(1,v/85)
+ const now=performance.now()/1000,v=Math.abs(p.v),speed=Math.min(1,v/85)
  if(v<2)gear=1
  if(now>shiftEnd){
   if(gear<7&&v>limits[gear]){gear++;shiftEnd=now+.13}
@@ -70,6 +70,10 @@ export function update(p,gas,brake,boost,free){
  const load=(gas&&!brake)||p.reverse&&brake
  const rpm=Math.min(1,v/limits[gear]+(load?.08:0)+(p.air&&load?.2:0))
  const pull=Math.min(1,v/12+(load?.21:0))
+ engine.gear=p.reverse?'R':v<.2?'N':gear
+ engine.rpm=800+rpm*5800
+ engine.power=load?Math.min(1000,Math.max(0,p.accel)*1888*v/.7355/1000+boost*180):0
+ if(!ctx)return
  mix('idle',.48-.38*pull,.96+.54*rpm)
  mix('power',pull*(load?.67:.31)*(now<shiftEnd?.52:1),.47+.78*rpm)
  mix('wind',.32*speed+.23*boost,.68+.57*speed+.2*boost)
