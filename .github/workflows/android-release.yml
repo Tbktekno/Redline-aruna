@@ -1,0 +1,17 @@
+name: Publish Android 1.0
+on:
+  push:
+    branches: [publish/android-1.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '17b7cb833d40ca737bb403fe5ee3d4ab074d246b3af67915f51edda5ce0a594a  Redline.apk' | sha256sum -c -
+          gh release create v1.0.0-android Redline.apk --target f98f9d834d78a49c4c6eff74f19edba9a25ce955 --prerelease --title 'REDLINE Aruna 1.0 — Android' --notes 'Unduh Redline.apk di Assets. Android 9+, WebView terbaru dan OpenGL ES 3.0. APK offline dengan kunci uji. Target 60 FPS belum diverifikasi pada perangkat fisik.'
